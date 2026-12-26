@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ช่อดอกไม้จากตัวอักษร</title>
+<style>
+  html,body{margin:0;height:100%;background:#0e1220;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+  p{position:fixed;left:16px;right:16px;margin:0;text-align:center;pointer-events:none;font-family:"Noto Sans Thai","Leelawadee UI",Thonburi,sans-serif}
+  #msg{bottom:max(18px,env(safe-area-inset-bottom));color:#f6e9d8;font-size:20px;text-shadow:0 0 8px #0e1220,0 0 8px #0e1220}
+  #hint{top:16px;color:#aab3c9;font-size:14px;transition:opacity .6s}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="ช่อดอกไม้สามมิติที่ประกอบจากตัวอักษร มีผีเสื้อบินรอบๆ"></canvas>
+<p id="hint">ลากเพื่อหมุน ซูมเข้าไปเพื่ออ่านคำข้างใน</p>
+<p id="msg"></p>
+<script>
+// ===================== ปรับแต่งตรงนี้ได้เลย =====================
+const MESSAGE = "ช่อนี้ให้เธอ";          // ข้อความใต้ช่อ ใส่ "" ถ้าไม่ต้องการ
+const WORDS = {                          // คำที่ซ่อนในแต่ละส่วน (ภาษาอังกฤษ ไม่มีเว้นวรรคจะสวยสุด)
+  rose: "rose", daisy: "daisy", center: "sun", lavender: "lavender",
+  leaf: "leaf", paper: "paper", ribbon: "foryou", butterfly: "butterfly"
+};
+const COLORS = {                         // สี [แดง, เขียว, น้ำเงิน] ค่า 0-255
+  roses: [[236,72,88],[255,158,128],[250,214,190]],   // กุหลาบสลับ 3 สี
+  daisy: [250,247,255], center: [255,184,40], lavender: [164,128,240],
+  leaf: [92,158,96], paper: [226,196,160], ribbon: [196,36,72], butterfly: [50,140,255]
+};
+const FLOWERS = 30;                      // จำนวนดอกในช่อ
+const SPIN = 0.25;                       // ความเร็วหมุน
+// ================================================================
+
+const {sin,cos,PI,abs,min,max,sqrt,floor,pow,hypot} = Math;
+const DENSITY = 74;                      // จำนวนตัวอักษรต่อ 1 หน่วยความกว้าง
+const STEP = 1/DENSITY/1.2;             // ระยะห่างระหว่างจุดบนผิว
+const names = Object.keys(WORDS), wid = Object.fromEntries(names.map((n,i)=>[n,i]));
+let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+
+// ---------- เวกเตอร์ ----------
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l]};
+const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const frame=a=>{const s=norm(cross(abs(a[1])>.95?[1,0,0]:[0,1,0],a));return[s,cross(a,s),a]};
+const place=(o,[s,t,a],x,y,z)=>[0,1,2].map(i=>o[i]+s[i]*x+t[i]*y+a[i]*z);
+const shade=(c,k)=>c.map(v=>min(255,v*k));
+const warm=(c,k)=>k>1?shade(c,k):[c[0]*k,c[1]*pow(k,1.7),c[2]*pow(k,1.5)];   // เงาอมสีอุ่น ไม่เทา
+
+// ---------- โปรยจุดบนผิว: f(u,v) คืนตำแหน่ง 3 มิติ, col(u,v) คืนสี ----------
+const P=[],N=[],C=[],W=[],O=[],D=[];let face=[0,0,0];          // ตำแหน่ง, ทิศผิว, สี, คำ, ลำดับการปรากฏ
+function surface(f,[u0,u1],[v0,v1],col,word,order){
+  let lu=0,lv=0;
+  for(const m of[.25,.5,.75,1]){let a=0,b=0;
+    for(let i=0;i<10;i++){
+      a+=dist(f(u0+(u1-u0)*i/10,v0+(v1-v0)*m),f(u0+(u1-u0)*(i+1)/10,v0+(v1-v0)*m));
+      b+=dist(f(u0+(u1-u0)*m,v0+(v1-v0)*i/10),f(u0+(u1-u0)*m,v0+(v1-v0)*(i+1)/10));}
+    lu=max(lu,a);lv=max(lv,b);}
+  const nu=max(3,Math.ceil(lu/STEP)),nv=max(3,Math.ceil(lv/STEP)),e=1e-3;
+  for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
+    const u=u0+(u1-u0)*(i+.5)/nu,v=v0+(v1-v0)*(j+.5)/nv,p=f(u,v);
+    const n=norm(cross(add(f(u+e,v),p,-1),add(f(u,v+e),p,-1)));
+    P.push(...p);N.push(...n);C.push(...col(u,v));W.push(word);D.push(...face);O.push(order+rnd()*.12);
+  }
+}
+
+// ---------- ดอกไม้แต่ละชนิด ----------
+function rose(o,axis,R,c,order){
+  const F=frame(axis),n=14;
+  for(let k=0;k<n;k++){
+    const q=k/(n-1),phi=k*2.4,span=1.3-.5*q;           // กลีบนอกบานกว่ากลีบใน
+    surface((u,v)=>{
+      const w=v*(1-.16*pow(abs(u),3));
+      const r=R*((.06+.7*q)*pow(w,.5)+.38*q*pow(w,5));
+      const h=R*((1-.62*q)*w-.22*q*pow(w,6));
+      const a=phi+u*span;return place(o,F,r*cos(a),r*sin(a),h);
+    },[-1,1],[.06,1],(u,v)=>warm(c,(.34+.6*pow(v,2.2)+(v>.86?.24:0))*(1-.28*pow(abs(u),4))*(k%2?1.04:.9)),wid.rose,order);
+  }
+}
+function daisy(o,axis,R,order){
+  const F=frame(axis);
+  for(let k=0;k<22;k++){
+    const a=k/22*2*PI*2+(k>10?.14:0),lift=k>10?.1:.02,ca=cos(a),sa=sin(a);
+    surface((u,v)=>{
+      const s=R*(.16+.84*v),w=R*.15*u*pow(sin(PI*min(1,.12+v*.86)),.6);
+      return place(o,F,s*ca-w*sa,s*sa+w*ca,R*(lift+.28*v-.3*v*v-.05*u*u));
+    },[-1,1],[0,1],(u,v)=>shade(COLORS.daisy,(.55+.45*v)*(abs(u)<.16?.8:1)*(k>10?1:.78)),wid.daisy,order);
+  }
+  surface((u,v)=>place(o,F,R*.27*sin(v)*cos(u),R*.27*sin(v)*sin(u),R*(.08+.2*cos(v))),
+    [0,2*PI],[.02,1.6],(u,v)=>shade(COLORS.center,.7+.45*abs(sin(u*9+v*14))),wid.center,order);
+}
+function ball(o,r,c,word,order){
+  surface((u,v)=>[o[0]+r*sin(v)*cos(u),o[1]+r*cos(v),o[2]+r*sin(v)*sin(u)],[0,2*PI],[.02,PI-.02],()=>c,word,order);
+}
+function lavender(o,axis,L,order){
+  const F=frame(axis);
+  surface((u,v)=>place(o,F,.012*cos(u),.012*sin(u),L*v),[0,2*PI],[0,1],()=>shade(COLORS.leaf,.8),wid.leaf,order);
+  for(let k=0;k<26;k++){
+    const t=k/25,a=k*2.4,r=.045*(1.1-.8*t);
+    ball(place(o,F,r*cos(a),r*sin(a),L*(.45+.6*t)),.034*(1.1-.55*t),shade(COLORS.lavender,.65+.5*rnd()),wid.lavender,order);
+  }
+}
+function leaf(o,axis,L,order){
+  const [s,t,a]=frame(axis);
+  surface((u,v)=>place(o,[s,t,a],L*.24*u*sin(PI*pow(v,.8)),L*(.1*abs(u)*sin(PI*v)-.25*v*v),L*v),
+    [-1,1],[.01,.99],(u,v)=>shade(COLORS.leaf,(.55+.5*v)*(abs(u)<.1?1.35:.9+.12*sin(v*40-abs(u)*9))),wid.leaf,order);
+}
+
+// ---------- ประกอบช่อ ----------
+const DOME=[0,.5,0],DR=.72;
+ball(DOME,DR*.97,shade(COLORS.leaf,.42),wid.leaf,.25);
+let perch=null;
+for(let i=0;i<FLOWERS;i++){
+  const y=1-(i+.5)/FLOWERS*1.3,r=sqrt(max(0,1-y*y)),a=i*2.39996;
+  const d=[r*cos(a),y,r*sin(a)],ord=.35+.45*i/FLOWERS;face=d;
+  if(i%5<3) rose(add(DOME,d,DR*.88),d,.31,COLORS.roses[i%3],ord);
+  else daisy(add(DOME,d,DR*1.12),d,.29,ord);
+  if(!perch&&y<.6&&d[2]>.5) perch={p:add(DOME,d,DR*1.32),d};
+}
+for(let i=0;i<13;i++){
+  const a=i*2.4+.5,y=.35+.6*((i*.618)%1),r=sqrt(1-y*y),d=[r*cos(a),y,r*sin(a)];face=d;
+  lavender(add(DOME,d,DR*.85),norm(add(d,[0,.35,0])),.5,.72);
+}
+for(let i=0;i<22;i++){
+  const a=i/22*2*PI+.1*sin(i*5),d=[cos(a),0,sin(a)],k=i%2;face=d;
+  leaf(add([0,.12,0],d,.72),norm(add(d,[.25*sin(i*3),1.1+.5*k,.25*cos(i*4)])),.5+.12*k,.3);
+}
+face=[0,0,0];
+const paper=(k,ph,top)=>surface((u,v)=>{                 // กระดาษห่อ: กรวยที่ขอบเป็นลอน
+  const r=(.15+.76*pow(v,.85)+.05*v*sin(9*u+ph)+.025*v*sin(23*u)+.07*pow(v,8))*k;
+  return[r*cos(u),-.95+(1.14+top)*v+.09*pow(v,3)*sin(5*u+ph),r*sin(u)];
+},[0,2*PI],[0,1],(u,v)=>warm(COLORS.paper,(.62+.34*v)*(.88+.14*sin(9*u+ph+1))+(v>.975?.3:0)),wid.paper,0);
+paper(1,0,.1);paper(1.07,2,-.06);
+surface((u,v)=>{const r=.15+.2*v+.035*v*sin(8*u);return[r*cos(u),-.95-.4*v+.04*v*sin(5*u),r*sin(u)]},
+  [0,2*PI],[0,1],(u,v)=>warm(COLORS.paper,.7+.25*v+.12*sin(8*u)),wid.paper,0);
+surface((u,v)=>[.2*cos(u),-.95+.065*v,.2*sin(u)],[0,2*PI],[-1,1],(u,v)=>shade(COLORS.ribbon,1-.3*abs(v)),wid.ribbon,.2);
+for(const s of[-1,1]){
+  surface((u,v)=>[s*.4*v,-.93+.08*v+u*.15*pow(sin(PI*min(.93,.06+v*.87)),.8),.22+.09*sin(PI*v)-.05*u*u],
+    [-1,1],[0,1],(u,v)=>shade(COLORS.ribbon,.6+.65*pow(abs(u),2)+.15*v),wid.ribbon,.22);
+  surface((u,v)=>[s*(.03+.2*v+.03*sin(v*7))+u*.055,-.95-.5*v+(v>.9?.03*abs(u):0),.23+.05*sin(v*6)],
+    [-1,1],[0,1],(u,v)=>shade(COLORS.ribbon,.95-.2*v+.2*sin(v*9)),wid.ribbon,.22);
+}
+ball([0,-.95,.23],.062,shade(COLORS.ribbon,1.25),wid.ribbon,.22);
+
+const count=W.length,pos=new Float32Array(P),nor=new Float32Array(N),clr=new Float32Array(C),
+      wrd=new Uint8Array(W),ord=new Float32Array(O),dir=new Float32Array(D);
+
+// ---------- ผีเสื้อ: เก็บเป็นปีกแบนๆ แล้วพับตอนวาด ----------
+const wing=[];                           // [ออกข้าง, ตามลำตัว, r,g,b]
+for(const[a0,a1,R]of[[.08,1.25,.36],[-1.2,.1,.27]])
+  for(let a=a0;a<a1;a+=.028)for(let t=.05;t<1;t+=.03){
+    const m=(a-a0)/(a1-a0),r=R*(.62+.38*sin(PI*pow(m,R>.3?1.4:.8)))*t;
+    const vein=abs(sin(m*PI*4))<.13&&t>.3,spot=t>.86&&t<.94&&sin(m*PI*9)>.5;
+    const c=spot?[235,245,255]:t>.8||vein?shade(COLORS.butterfly,.22):shade(COLORS.butterfly,.7+.65*t);
+    wing.push([r*cos(a),r*sin(a),...c]);
+  }
+const flies=[{ph:.4,sp:.42,r:1.12,y:1.05,s:.85},{ph:3.3,sp:-.33,r:1.2,y:.55,s:.7},{perch:1,s:.8}];
+
+// ---------- WebGL: ตาราง 1 ช่อง = 1 ตัวอักษร ----------
+const cv=document.getElementById("c"),gl=cv.getContext("webgl2",{antialias:false});
+const hint=document.getElementById("hint");
+document.getElementById("msg").textContent=MESSAGE;
+if(!gl){hint.textContent="เบราว์เซอร์นี้ไม่รองรับ WebGL2 ลองเปิดด้วย Chrome หรือ Edge รุ่นใหม่";throw Error("no webgl2")}
+const chars=[...new Set(Object.values(WORDS).join(""))],AW=32,AH=52;
+const lut=names.map(n=>[...WORDS[n]].map(ch=>chars.indexOf(ch)+1));
+const at=document.createElement("canvas");at.width=AW*chars.length;at.height=AH;
+const g=at.getContext("2d");g.fillStyle="#fff";g.textAlign="center";g.textBaseline="middle";
+g.font="bold 46px Consolas,Menlo,monospace";chars.forEach((ch,i)=>g.fillText(ch,AW*(i+.5),AH*.48,AW-3));
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
+  if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));return o};
+const pr=gl.createProgram();
+gl.attachShader(pr,sh(gl.VERTEX_SHADER,`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}`));
+gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;uniform sampler2D grid,atlas;uniform vec2 res,pan,cell;uniform float zoom,n,lod;out vec4 o;
+void main(){vec2 p=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y);vec2 q=(p-pan)/zoom/cell;ivec2 i=ivec2(floor(q));
+vec3 bg=mix(vec3(.085,.1,.17),vec3(.045,.055,.1),clamp(length(p/res-.5)*1.5,0.,1.));
+ivec2 s=textureSize(grid,0);o=vec4(bg,1);if(i.x<0||i.y<0||i.x>=s.x||i.y>=s.y)return;
+vec4 d=texelFetch(grid,i,0);float k=floor(d.a*255.+.5);if(k<.5)return;
+vec2 f=fract(q);float a=textureLod(atlas,vec2((k-1.+f.x)/n,f.y),lod).r;
+o=vec4(mix(d.rgb*.62,min(d.rgb*1.4+.03,1.),a),1);}`));
+gl.linkProgram(pr);gl.useProgram(pr);
+const U=n=>gl.getUniformLocation(pr,n);
+const tex=(u,min,mag)=>{const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,min);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,mag);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)};
+tex(1,gl.LINEAR_MIPMAP_LINEAR,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,at);gl.generateMipmap(gl.TEXTURE_2D);
+tex(0,gl.NEAREST,gl.NEAREST);
+gl.uniform1i(U("grid"),0);gl.uniform1i(U("atlas"),1);gl.uniform1f(U("n"),chars.length);
+const uRes=U("res"),uPan=U("pan"),uCell=U("cell"),uZoom=U("zoom"),uLod=U("lod");
+
+let VW,VH,dpr,cw,chh,cols,rows,zb,out;
+function resize(){
+  VW=innerWidth;VH=innerHeight;dpr=min(3,devicePixelRatio||1);cv.width=VW*dpr;cv.height=VH*dpr;
+  const S=min(VH/3.75,VW/2.75);cw=S/DENSITY;chh=cw*1.6;
+  cols=Math.ceil(VW/cw);rows=Math.ceil(VH/chh);zb=new Float32Array(cols*rows);out=new Uint8Array(cols*rows*4);
+  gl.viewport(0,0,cv.width,cv.height);clampPan();
+}
+
+// ---------- วาดจุดลงตาราง จุดที่ใกล้กว่าชนะ ----------
+const CAM=7,L=norm([-.45,.7,.6]);let cy,sy,cp,sp;
+function plot(x,y,z,nx,ny,nz,r,gg,b,w){
+  const X=x*cy+z*sy,Z0=z*cy-x*sy,yy=y-.08,Y=yy*cp-Z0*sp,Z=yy*sp+Z0*cp,k=CAM/(CAM-Z);
+  const i=floor(cols/2+X*k*DENSITY),j=floor(rows*.48-Y*k*DENSITY/1.6);
+  if(i<0||j<0||i>=cols||j>=rows)return;
+  const id=j*cols+i;if(Z<=zb[id])return;zb[id]=Z;
+  const NX=nx*cy+nz*sy,n0=nz*cy-nx*sy,NY=ny*cp-n0*sp,NZ=ny*sp+n0*cp,s=NZ<0?-1:1;
+  const df=max(0,s*(NX*L[0]+NY*L[1]+NZ*L[2])),li=.4+.5*df+.36*s*NZ+.22*pow(df,14),q=id*4,l=lut[w];
+  out[q]=min(255,r*li);out[q+1]=min(255,gg*li);out[q+2]=min(255,b*li);out[q+3]=l[(i+j*2)%l.length];
+}
+function drawFly(f,t){
+  let c,n,b;
+  if(f.perch){c=perch.p;n=perch.d;b=norm(add([.25,1,0],n,-n[1]))}
+  else{const a=f.ph+t*f.sp,s=Math.sign(f.sp);
+    c=[f.r*cos(a),f.y+.2*sin(t*.9+f.ph),f.r*sin(a)];n=[cos(a),.25,sin(a)];b=norm([-sin(a)*s*.6,.8,cos(a)*s*.6])}
+  n=norm(add(n,b,-(n[0]*b[0]+n[1]*b[1]+n[2]*b[2])));const s=cross(b,n);
+  const fl=f.perch?.35+.45*(.5+.5*sin(t*1.8)):.1+1.05*(.5+.5*sin(t*11+f.ph)),cf=cos(fl),sf=sin(fl);
+  for(const side of[-1,1]){
+    const d=[0,1,2].map(i=>s[i]*side*cf+n[i]*sf),m=[0,1,2].map(i=>n[i]*cf-s[i]*side*sf);
+    for(const w of wing){const x=w[0]*f.s,y=w[1]*f.s;
+      plot(c[0]+d[0]*x+b[0]*y,c[1]+d[1]*x+b[1]*y,c[2]+d[2]*x+b[2]*y,m[0],m[1],m[2],w[2],w[3],w[4],wid.butterfly)}
+  }
+  for(let y=-.13;y<.15;y+=.008)plot(c[0]+b[0]*y+n[0]*.02,c[1]+b[1]*y+n[1]*.02,c[2]+b[2]*y+n[2]*.02,n[0],n[1],n[2],70,60,80,wid.butterfly);
+}
+
+// ---------- การหมุนและซูม ----------
+let yaw=-.9,pitch=.2,zoom=1,pan=[0,0],used=false;const ptr=new Map();
+function clampPan(){pan=[min(0,max(VW*(1-zoom),pan[0])),min(0,max(VH*(1-zoom),pan[1]))]}
+function zoomAt(x,y,k){const z=min(9,max(1,zoom*k)),r=z/zoom;pan=[x-(x-pan[0])*r,y-(y-pan[1])*r];zoom=z;clampPan();touch()}
+function touch(){used=true;hint.style.opacity=0}
+cv.onpointerdown=e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=e=>ptr.delete(e.pointerId);
+cv.onpointermove=e=>{
+  const p=ptr.get(e.pointerId);if(!p)return;const x=e.clientX,y=e.clientY;
+  if(ptr.size===1){yaw+=(x-p[0])*.008/sqrt(zoom);pitch=min(1,max(-.35,pitch+(y-p[1])*.005/sqrt(zoom)));touch()}
+  else{const o=[...ptr].find(([id])=>id!==e.pointerId)[1];
+    const k=hypot(x-o[0],y-o[1])/max(1,hypot(p[0]-o[0],p[1]-o[1]));
+    pan=[pan[0]+(x-p[0])/2,pan[1]+(y-p[1])/2];zoomAt((x+o[0])/2,(y+o[1])/2,k)}
+  ptr.set(e.pointerId,[x,y]);
+};
+cv.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*.0015))},{passive:false});
+cv.ondblclick=()=>{zoom=1;pan=[0,0];pitch=.2};
+addEventListener("resize",resize);resize();
+
+const still=matchMedia("(prefers-reduced-motion:reduce)").matches;let t0=null,last=0;
+function tick(ms){
+  requestAnimationFrame(tick);if(ms-last<30)return;
+  const dt=min(.1,(ms-last)/1000);last=ms;t0??=ms;
+  const t=still?6:(ms-t0)/1000,show=still?2:t/5;       // 5 วินาทีแรกช่อค่อยๆ ประกอบตัว
+  if(!still&&!ptr.size)yaw+=SPIN*dt/zoom;               // ยิ่งซูมยิ่งหมุนช้า จะได้อ่านทัน
+  cy=cos(yaw);sy=sin(yaw);cp=cos(pitch);sp=sin(pitch);
+  zb.fill(-1e9);out.fill(0);
+  for(let i=0,a=0;i<count;i++,a+=3)if(ord[i]<show&&dir[a+2]*cy-dir[a]*sy>-.45)   // ข้ามดอกที่อยู่ด้านหลังช่อ
+    plot(pos[a],pos[a+1],pos[a+2],nor[a],nor[a+1],nor[a+2],clr[a],clr[a+1],clr[a+2],wrd[i]);
+  if(show>.95)for(const f of flies)drawFly(f,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,cols,rows,0,gl.RGBA,gl.UNSIGNED_BYTE,out);
+  gl.uniform2f(uRes,cv.width,cv.height);gl.uniform2f(uPan,pan[0]*dpr,pan[1]*dpr);
+  gl.uniform2f(uCell,cw*dpr,chh*dpr);gl.uniform1f(uZoom,zoom);
+  gl.uniform1f(uLod,max(0,Math.log2(AW/(cw*dpr*zoom))));gl.drawArrays(gl.TRIANGLES,0,3);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
